@@ -152,6 +152,7 @@
   </div>
   <div class="header-actions">
     <button class="notify-btn" id="notify-btn" onclick="toggleNotifications()" title="Enable flight reminders">🔔</button>
+    <button class="notify-btn" id="settings-btn" onclick="openSettings()" title="Settings">⚙️</button>
     <button class="btn btn-ghost" onclick="exportCSV()">↓ CSV</button>
     <button class="btn btn-primary" onclick="openModal()">+ Add Flight</button>
   </div>
@@ -299,6 +300,32 @@
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="saveFlight()">Save Flight</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settings-modal" onclick="handleSettingsOverlay(event)">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <div class="modal-title">⚙️ Settings</div>
+      <button class="close-btn" onclick="closeSettings()">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div class="fg">
+        <label class="flabel">Anthropic API Key</label>
+        <input class="finput" id="s-apikey" type="password" placeholder="sk-ant-api03-…">
+        <div class="lhint" style="margin-top:5px;line-height:1.5">
+          Required for flight number auto-lookup on GitHub Pages.<br>
+          Get a free key at <a href="https://console.anthropic.com" target="_blank" style="color:var(--accent)">console.anthropic.com</a>.
+          Your key is stored only in your browser's localStorage and sent directly to Anthropic — never anywhere else.
+        </div>
+      </div>
+      <div id="apikey-status" style="font-size:.8rem;display:none"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeSettings()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSettings()">Save Key</button>
     </div>
   </div>
 </div>
@@ -714,13 +741,26 @@ function scheduleLookup() {
 async function lookupFlight() {
   const fn = document.getElementById('f-flight').value.trim();
   if (fn.length < 3) { showToast('Enter a valid flight number'); return; }
+
+  const apiKey = localStorage.getItem('anthropic_key') || '';
+  if (!apiKey) {
+    showToast('⚙️ Add your Anthropic API key in Settings first');
+    openSettings();
+    return;
+  }
+
   const btn = document.getElementById('lbtn');
   btn.textContent='⌛'; btn.disabled=true;
   showToast(`🔍 Looking up ${fn}…`);
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers:{
+        'Content-Type':'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
       body: JSON.stringify({
         model:'claude-sonnet-4-20250514',
         max_tokens:400,
@@ -825,6 +865,42 @@ function showToast(msg) {
 }
 
 // ═══════════════════════════════════════════════
+//  SETTINGS
+// ═══════════════════════════════════════════════
+function openSettings() {
+  const key = localStorage.getItem('anthropic_key') || '';
+  document.getElementById('s-apikey').value = key;
+  const status = document.getElementById('apikey-status');
+  if (key) {
+    status.style.display = '';
+    status.style.color = 'var(--green)';
+    status.textContent = '✅ API key is saved';
+  } else {
+    status.style.display = '';
+    status.style.color = 'var(--muted)';
+    status.textContent = 'No key saved yet — flight lookup will not work without one.';
+  }
+  document.getElementById('settings-modal').classList.add('open');
+}
+function closeSettings() {
+  document.getElementById('settings-modal').classList.remove('open');
+}
+function handleSettingsOverlay(e) {
+  if (e.target === document.getElementById('settings-modal')) closeSettings();
+}
+function saveSettings() {
+  const key = document.getElementById('s-apikey').value.trim();
+  if (key) {
+    localStorage.setItem('anthropic_key', key);
+    showToast('✅ API key saved');
+  } else {
+    localStorage.removeItem('anthropic_key');
+    showToast('🗑 API key removed');
+  }
+  closeSettings();
+}
+
+// ═══════════════════════════════════════════════
 //  INIT
 // ═══════════════════════════════════════════════
 if (localStorage.getItem('notif_on')==='1' && Notification.permission==='granted') {
@@ -834,6 +910,12 @@ if (localStorage.getItem('notif_on')==='1' && Notification.permission==='granted
 }
 renderTable();
 initMap();
+
+// Nudge on first visit if no API key set
+if (!localStorage.getItem('anthropic_key') && !localStorage.getItem('apikey_nudged')) {
+  localStorage.setItem('apikey_nudged', '1');
+  setTimeout(() => showToast('⚙️ Add your API key in Settings to enable flight lookup'), 1200);
+}
 </script>
 </body>
 </html>
